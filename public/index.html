@@ -137,6 +137,12 @@
                         Export
                     </button>
                     <button
+                        id="exportImagesZipBtn"
+                        class="w-full md:w-auto mt-2 md:mt-0 px-6 py-2 bg-cyan-600 text-white font-medium rounded-xl hover:bg-cyan-700 focus:outline-none focus:ring-2 focus:ring-cyan-500 transition-colors"
+                    >
+                        Export Images (ZIP)
+                    </button>
+                    <button
                         id="showAddFormBtn"
                         class="w-full md:w-auto mt-2 md:mt-0 px-6 py-2 bg-indigo-600 text-white font-medium rounded-xl hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-colors"
                     >
@@ -553,6 +559,8 @@ Source URL: https://example.com
                 );
                 const selectAllBtn = document.getElementById("selectAllBtn");
                 const exportBtn = document.getElementById("exportBtn");
+                const exportImagesZipBtn =
+                    document.getElementById("exportImagesZipBtn");
                 const importBtn = document.getElementById("importBtn");
                 const importModal = document.getElementById("importModal");
                 const cancelImportBtn =
@@ -603,9 +611,6 @@ Source URL: https://example.com
                         html,
                         "text/html",
                     );
-                    // Insert newlines at block boundaries so structure
-                    // (list items, paragraphs) survives the text conversion,
-                    // instead of getting mashed into one long line.
                     doc.body
                         .querySelectorAll("li, p, br, div")
                         .forEach((el) => {
@@ -735,9 +740,6 @@ Respond with ONLY the JSON object.` }]
 
                 function formatDescription(raw) {
                     if (!raw) return '';
-                    // Already-formatted HTML (e.g. previously saved articles)
-                    // should be displayed as-is, not re-stripped and
-                    // re-parsed — doing so mashes list items together.
                     if (isPreFormattedHtml(raw)) return raw;
                     const plain = stripHtml(raw);
                     const lines = plain.split('\n').map(l => l.trim()).filter(l => l.length > 0);
@@ -893,7 +895,7 @@ Respond with ONLY the JSON object.` }]
                     });
                 }
 
-                // ─── File handler (robust, from demo) ─────────────────────────────────────
+                // ─── File handler ─────────────────────────────────────────────────────────
                 async function handleFile(file) {
                     if (!file) {
                         showMessage(
@@ -907,7 +909,6 @@ Respond with ONLY the JSON object.` }]
                     let prompt = "";
                     let base64Data = null;
 
-                    // Show loading early
                     loadingIndicator.classList.remove("hidden");
                     analyzeImageBtn.disabled = true;
 
@@ -1011,16 +1012,12 @@ Respond with ONLY the JSON object, no additional text.`;
                                 "No structured data extracted from document.",
                             );
 
-                        // Strip markdown code fences if present
                         const cleaned = jsonText
                             .replace(/^```json\s*/i, "")
                             .replace(/```\s*$/, "")
                             .trim();
                         const data = JSON.parse(cleaned);
 
-                        // Normalize title: prefer the extracted title, but fall
-                        // back to a cleaned-up filename if it looks like a raw
-                        // filename or is missing/too short.
                         let extractedTitle = (data.title || "").trim();
                         if (
                             !extractedTitle ||
@@ -1038,10 +1035,6 @@ Respond with ONLY the JSON object, no additional text.`;
 
                         newsSummaryInput.value = data.summary || "";
 
-                        // Show a readable plain-text preview in the textarea,
-                        // while keeping the nicely formatted HTML version ready
-                        // to save (so "Read more" looks good immediately,
-                        // without needing to press "Reformat with AI").
                         const rawFull =
                             data.fullDescription || data.summary || "";
                         const formattedHtml = formatDescription(rawFull);
@@ -1216,7 +1209,7 @@ Respond with a JSON object ONLY, with the following structure:
                     analysisResult.innerHTML = html;
                 }
 
-                // ─── Export ────────────────────────────────────────────────────────────────
+                // ─── Export (TXT) ──────────────────────────────────────────────────────────
                 function handleExport() {
                     const selectedCheckboxes = document.querySelectorAll(
                         '.news-card input[type="checkbox"]:checked',
@@ -1254,6 +1247,123 @@ Respond with a JSON object ONLY, with the following structure:
                     showMessage(
                         `Successfully exported ${articlesToExport.length} article(s)!`,
                     );
+                }
+
+                // ─── Bulk Export Read-More Images (ZIP) ────────────────────────────────────
+                async function handleExportImagesZip() {
+                    const selectedCheckboxes = document.querySelectorAll(
+                        '.news-card input[type="checkbox"]:checked',
+                    );
+                    if (selectedCheckboxes.length === 0) {
+                        showMessage(
+                            "Please select at least one article to export as images.",
+                            "error",
+                        );
+                        return;
+                    }
+
+                    const displayArticles = getDisplayArticles();
+                    const articlesToExport = Array.from(selectedCheckboxes)
+                        .map((cb) => {
+                            const card = cb.closest(".news-card");
+                            const index = parseInt(card.dataset.index, 10);
+                            return displayArticles[index];
+                        })
+                        .filter(Boolean);
+
+                    exportImagesZipBtn.disabled = true;
+                    const originalBtnText = exportImagesZipBtn.textContent;
+                    exportImagesZipBtn.textContent = "Exporting...";
+                    showMessage(
+                        `Generating ${articlesToExport.length} image(s) for ZIP…`,
+                    );
+
+                    const zip = new JSZip();
+                    const usedNames = new Set();
+
+                    // Off-screen container styled to match the Read More modal card
+                    const stage = document.createElement("div");
+                    stage.style.position = "fixed";
+                    stage.style.left = "-9999px";
+                    stage.style.top = "0";
+                    stage.style.width = "672px"; // matches max-w-2xl
+                    stage.style.zIndex = "-1";
+                    document.body.appendChild(stage);
+
+                    try {
+                        for (let i = 0; i < articlesToExport.length; i++) {
+                            const article = articlesToExport[i];
+                            exportImagesZipBtn.textContent = `Rendering ${i + 1}/${articlesToExport.length}…`;
+
+                            stage.innerHTML = `
+                                <div class="bg-gray-800 rounded-2xl p-8 w-full shadow-xl text-gray-200" style="font-family: 'Inter', sans-serif;">
+                                    <h3 class="text-2xl font-bold text-white mb-4">${article.title}</h3>
+                                    <div class="text-gray-300">
+                                        <p><strong>Tag:</strong> ${article.tag}</p>
+                                        <p><strong>Date:</strong> ${article.date}</p>
+                                        <p class="mt-4"><strong>Summary:</strong> ${article.summary}</p>
+                                        <div class="mt-4">
+                                            <strong class="block mb-2">Full Description:</strong>
+                                            <div class="text-gray-300 space-y-1">${formatDescription(article.fullDescription)}</div>
+                                        </div>
+                                        ${article.url ? `<p class="mt-4 text-blue-400 break-all">${article.url}</p>` : ""}
+                                    </div>
+                                </div>
+                            `;
+
+                            await new Promise((r) => setTimeout(r, 50));
+
+                            const canvas = await html2canvas(
+                                stage.firstElementChild,
+                                {
+                                    backgroundColor: "#1f2937",
+                                    scale: 2,
+                                    useCORS: true,
+                                },
+                            );
+
+                            const base64Data = canvas
+                                .toDataURL("image/png")
+                                .split(",")[1];
+                            let safeTitle = (
+                                article.title || `article_${i + 1}`
+                            )
+                                .replace(/[^a-z0-9]/gi, "_")
+                                .substring(0, 50);
+                            let fileName = `${safeTitle}.png`;
+                            let suffix = 2;
+                            while (usedNames.has(fileName)) {
+                                fileName = `${safeTitle}_${suffix}.png`;
+                                suffix++;
+                            }
+                            usedNames.add(fileName);
+                            zip.file(fileName, base64Data, { base64: true });
+                        }
+
+                        const zipBlob = await zip.generateAsync({
+                            type: "blob",
+                        });
+                        const a = document.createElement("a");
+                        a.href = URL.createObjectURL(zipBlob);
+                        a.download = `daily-brief-images-${articlesToExport.length}.zip`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        showMessage(
+                            `Successfully exported ${articlesToExport.length} image(s) as ZIP!`,
+                        );
+                    } catch (err) {
+                        console.error("Bulk image export error:", err);
+                        showMessage(
+                            "Failed to export images ZIP: " +
+                                (err.message || err),
+                            "error",
+                        );
+                    } finally {
+                        document.body.removeChild(stage);
+                        exportImagesZipBtn.disabled = false;
+                        exportImagesZipBtn.textContent = originalBtnText;
+                    }
                 }
 
                 // ─── Import ────────────────────────────────────────────────────────────────
@@ -1396,11 +1506,6 @@ Respond with a JSON object ONLY, with the following structure:
                     e.preventDefault();
                     const articles = loadNews();
 
-                    // Prefer the pre-formatted HTML captured right after
-                    // extraction (so "Read more" shows nice paragraphs/bullets
-                    // immediately). If the user edited the textarea manually,
-                    // or there's no cached formatted version, format the
-                    // current textarea value instead.
                     const fullDescriptionHtml =
                         newsFullDescriptionInput.dataset.formattedHtml &&
                         newsFullDescriptionInput.dataset.sourceText ===
@@ -1460,13 +1565,96 @@ Respond with a JSON object ONLY, with the following structure:
                             <div class="mt-4">
                                 <div class="flex items-center justify-between mb-2">
                                     <strong>Full Description:</strong>
-                                    <button id="reformatBtn" class="px-3 py-1 text-xs bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors">Reformat with AI ✨</button>
+                                    <div class="flex items-center space-x-2">
+                                        <button id="translateArabicBtn" class="px-3 py-1 text-xs bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors">Translate to Arabic 🌐</button>
+                                        <button id="reformatBtn" class="px-3 py-1 text-xs bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors">Reformat with AI ✨</button>
+                                    </div>
                                 </div>
                                 <div id="modalDescriptionBody" class="text-gray-300 space-y-1">${formatDescription(article.fullDescription)}</div>
                             </div>
                             ${article.url ? `<p class="mt-4"><a href="${article.url}" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:text-blue-300">View Source</a></p>` : ""}
                         `;
                         modal.classList.remove("hidden");
+
+                        let showingArabic = false;
+                        let originalEnglishHtml = formatDescription(
+                            article.fullDescription,
+                        );
+                        let cachedArabicHtml = "";
+
+                        document
+                            .getElementById("translateArabicBtn")
+                            .addEventListener("click", async function () {
+                                const btn = this;
+                                const descBody = document.getElementById(
+                                    "modalDescriptionBody",
+                                );
+
+                                if (showingArabic) {
+                                    descBody.innerHTML = originalEnglishHtml;
+                                    descBody.removeAttribute("dir");
+                                    descBody.classList.remove("text-right");
+                                    btn.textContent = "Translate to Arabic 🌐";
+                                    showingArabic = false;
+                                    return;
+                                }
+
+                                if (cachedArabicHtml) {
+                                    descBody.innerHTML = cachedArabicHtml;
+                                    descBody.setAttribute("dir", "rtl");
+                                    descBody.classList.add("text-right");
+                                    btn.textContent = "Show English 🇬🇧";
+                                    showingArabic = true;
+                                    return;
+                                }
+
+                                btn.disabled = true;
+                                btn.textContent = "Translating...";
+                                const rawText = stripHtml(
+                                    article.fullDescription,
+                                );
+                                const payload = {
+                                    contents: [
+                                        {
+                                            parts: [
+                                                {
+                                                    text: `You are a professional English-to-Arabic translator. Translate the following news article description accurately into clear Modern Standard Arabic. Preserve bullet points if present (start each bullet with "- **Keyword**: description"). Respond with only the Arabic translation.\n\nText:\n${rawText}`,
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                };
+
+                                try {
+                                    const resp = await fetch("/api/generate", {
+                                        method: "POST",
+                                        headers: {
+                                            "Content-Type": "application/json",
+                                        },
+                                        body: JSON.stringify(payload),
+                                    });
+                                    const result = await resp.json();
+                                    const text =
+                                        result?.candidates?.[0]?.content
+                                            ?.parts?.[0]?.text;
+                                    if (text) {
+                                        cachedArabicHtml = formatDescription(
+                                            text.trim(),
+                                        );
+                                        descBody.innerHTML = cachedArabicHtml;
+                                        descBody.setAttribute("dir", "rtl");
+                                        descBody.classList.add("text-right");
+                                        btn.textContent = "Show English 🇬🇧";
+                                        showingArabic = true;
+                                    } else {
+                                        btn.textContent = "Failed — try again";
+                                    }
+                                } catch (err) {
+                                    btn.textContent = "Failed — try again";
+                                } finally {
+                                    btn.disabled = false;
+                                }
+                            });
 
                         document.getElementById('reformatBtn').addEventListener('click', async function () {
                             const btn = this;
@@ -1490,11 +1678,15 @@ Respond with a JSON object ONLY, with the following structure:
                                 if (text) {
                                     const newFormattedHtml = formatDescription(text.trim());
                                     descBody.innerHTML = newFormattedHtml;
+                                    descBody.removeAttribute("dir");
+                                    descBody.classList.remove("text-right");
+                                    originalEnglishHtml = newFormattedHtml;
+                                    cachedArabicHtml = "";
+                                    showingArabic = false;
+                                    const trBtn = document.getElementById("translateArabicBtn");
+                                    if (trBtn) trBtn.textContent = "Translate to Arabic 🌐";
                                     btn.textContent = 'Reformatted ✓';
 
-                                    // Persist the reformatted version so it
-                                    // survives closing/reopening the modal
-                                    // instead of reverting to the original.
                                     const allArticles = loadNews();
                                     const actualIndex = allArticles.findIndex(
                                         (a) => a.title === article.title && a.date === article.date,
@@ -1524,7 +1716,6 @@ Respond with a JSON object ONLY, with the following structure:
                         btn.classList.add("opacity-50", "cursor-wait");
 
                         if (selectedCheckboxes.length > 1) {
-                            // Bulk mode: analyze every selected article and zip the CSVs together.
                             const displayArticles = getDisplayArticles();
                             const articles = Array.from(selectedCheckboxes)
                                 .map((cb) => {
@@ -1596,7 +1787,6 @@ Respond with a JSON object ONLY, with the following structure:
                             return;
                         }
 
-                        // Single-article mode.
                         const index   = parseInt(target.dataset.index, 10);
                         const article = getDisplayArticles()[index];
                         showMessage("Analyzing article — CSV will download shortly…");
@@ -1692,8 +1882,6 @@ Respond with a JSON object ONLY, with the following structure:
                         btn.classList.add("opacity-50", "cursor-wait");
                         showMessage("Preparing image…");
 
-                        // Temporarily expand the scrollable content so the full
-                        // (currently-hidden/scrolled) text is captured.
                         modalContent.classList.remove(
                             "overflow-y-auto",
                             "max-h-[70vh]",
@@ -1702,7 +1890,6 @@ Respond with a JSON object ONLY, with the following structure:
                         modalContent.style.overflowY = "visible";
 
                         try {
-                            // Give the browser a tick to reflow before capture.
                             await new Promise((r) => setTimeout(r, 50));
 
                             const canvas = await html2canvas(modalCard, {
@@ -1753,6 +1940,10 @@ Respond with a JSON object ONLY, with the following structure:
                 });
 
                 exportBtn.addEventListener("click", handleExport);
+                exportImagesZipBtn.addEventListener(
+                    "click",
+                    handleExportImagesZip,
+                );
 
                 importBtn.addEventListener("click", () =>
                     importModal.classList.remove("hidden"),
@@ -1816,9 +2007,6 @@ Respond with a JSON object ONLY, with the following structure:
                         btn.classList.add("opacity-50", "cursor-wait");
                         showMessage("Preparing image…");
 
-                        // Temporarily expand the scrollable content so the
-                        // full (currently-hidden/scrolled) analysis is
-                        // captured, same as the "Read more" export.
                         analysisResult.classList.remove(
                             "overflow-y-auto",
                             "max-h-[70vh]",
